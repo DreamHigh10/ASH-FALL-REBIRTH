@@ -2,147 +2,182 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>ASHFALL : REBIRTH</title>
+<title>ASHFALL : BLOOD HUNT</title>
 <style>
 body { margin: 0; overflow: hidden; background: black; }
-#title {
+#hud {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    color: white;
+    font-family: monospace;
+    font-size: 14px;
+    display: none;
+}
+#message {
     position: fixed;
     top: 40%;
     width: 100%;
     text-align: center;
-    font-size: 48px;
+    font-size: 36px;
     color: #aaa;
     font-family: Impact, sans-serif;
-    letter-spacing: 4px;
-    opacity: 0;
-    transition: opacity 3s;
+    letter-spacing: 3px;
 }
 </style>
 </head>
 <body>
 
-<div id="title">ASHFALL</div>
+<div id="message">ASHFALL</div>
+<div id="hud">
+LEVEL: <span id="level">1</span><br>
+KILLS: <span id="kills">0</span>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.155.0/build/three.min.js"></script>
 
 <script>
+// ------------------ GLOBALS ------------------
 let scene, camera, renderer;
-let man, gun;
-let fogDensity = 0.25;
-let ashParticles;
+let man, ash;
+let enemies = [];
+let kills = 0;
+let level = 1;
 
-init();
-animate();
+let gameState = "intro"; // intro | play
+let introStartTime = Date.now();
 
-function init() {
-    scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x000000, fogDensity);
+// ------------------ INIT ------------------
+scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x000000, 0.25);
 
-    camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 100);
-    camera.position.set(0, 2, 8);
+camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 100);
+camera.position.set(0, 2, 8);
 
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    document.body.appendChild(renderer.domElement);
+renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
 
-    // Lights
-    scene.add(new THREE.AmbientLight(0x222222));
-    const fireLight = new THREE.PointLight(0xff4400, 2, 20);
-    fireLight.position.set(0, 2, 2);
-    scene.add(fireLight);
+// ------------------ LIGHTING (INTRO) ------------------
+const ambientIntro = new THREE.AmbientLight(0x111111);
+const fireLight = new THREE.PointLight(0xff4400, 2, 20);
+fireLight.position.set(0, 3, 3);
+scene.add(ambientIntro, fireLight);
 
-    // Ground
-    const ground = new THREE.Mesh(
-        new THREE.PlaneGeometry(50, 50),
-        new THREE.MeshStandardMaterial({ color: 0x111111 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    scene.add(ground);
+// ------------------ GROUND ------------------
+const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(80, 80),
+    new THREE.MeshStandardMaterial({ color: 0x222222 })
+);
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
 
-    createAsh();
-    createMan();
-    createGun();
-
-    setTimeout(() => {
-        document.getElementById("title").style.opacity = 1;
-    }, 3000);
-}
-
-// 🔥 Ash particles
+// ------------------ ASH ------------------
 function createAsh() {
-    const geo = new THREE.BufferGeometry();
-    const count = 1500;
-    const pos = [];
-
-    for (let i = 0; i < count; i++) {
-        pos.push(
-            (Math.random() - 0.5) * 10,
-            Math.random() * 3,
-            (Math.random() - 0.5) * 10
+    const g = new THREE.BufferGeometry();
+    const p = [];
+    for (let i = 0; i < 1500; i++) {
+        p.push(
+            (Math.random() - 0.5) * 20,
+            Math.random() * 4,
+            (Math.random() - 0.5) * 20
         );
     }
+    g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+    ash = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x666666, size: 0.04 }));
+    scene.add(ash);
+}
+createAsh();
 
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    ashParticles = new THREE.Points(
-        geo,
-        new THREE.PointsMaterial({ color: 0x555555, size: 0.04 })
+// ------------------ MAN ------------------
+man = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.5, 1.5, 4, 8),
+    new THREE.MeshStandardMaterial({ color: 0x000000 })
+);
+man.position.y = -2;
+scene.add(man);
+
+// ------------------ ENEMIES ------------------
+function spawnEnemy(type) {
+    const color = type === "vampire" ? 0x880000 : 0x330033;
+    const enemy = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.45, 1.4, 4, 8),
+        new THREE.MeshStandardMaterial({ color })
     );
-    scene.add(ashParticles);
+    enemy.position.set((Math.random() - 0.5) * 25, 1, -35);
+    enemy.speed = 0.04 + level * 0.01;
+    enemies.push(enemy);
+    scene.add(enemy);
 }
 
-// 🧍 Man rising from ashes (silhouette)
-function createMan() {
-    man = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.5, 1.5, 4, 8),
-        new THREE.MeshStandardMaterial({ color: 0x000000 })
-    );
-    man.position.y = -2;
-    scene.add(man);
+// ------------------ TRANSITION ------------------
+function startGameplay() {
+    gameState = "play";
+
+    scene.fog = null;
+    scene.remove(ash);
+
+    document.getElementById("message").style.display = "none";
+    document.getElementById("hud").style.display = "block";
+
+    // Replace lighting safely
+    scene.remove(ambientIntro);
+    scene.remove(fireLight);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    const sun = new THREE.DirectionalLight(0xffffff, 1);
+    sun.position.set(10, 20, 10);
+    scene.add(sun);
 }
 
-// 🔫 Gun
-function createGun() {
-    gun = new THREE.Mesh(
-        new THREE.BoxGeometry(1, 0.3, 0.3),
-        new THREE.MeshStandardMaterial({ color: 0x333333 })
-    );
-    gun.position.set(1.5, 1, 0);
-    scene.add(gun);
-}
+// ------------------ INPUT ------------------
+window.addEventListener("click", () => {
+    if (gameState !== "play") return;
 
-let rise = true;
-let picked = false;
+    if (enemies.length > 0) {
+        const e = enemies.shift();
+        scene.remove(e);
+        kills++;
+        document.getElementById("kills").innerText = kills;
+        level = Math.floor(kills / 5) + 1;
+        document.getElementById("level").innerText = level;
+    }
+});
+
+// ------------------ LOOP ------------------
+let spawnTimer = 0;
 
 function animate() {
     requestAnimationFrame(animate);
 
-    // Fog slowly clears
-    if (fogDensity > 0.05) {
-        fogDensity -= 0.0003;
-        scene.fog.density = fogDensity;
+    // INTRO
+    if (gameState === "intro") {
+        ash.rotation.y += 0.0004;
+        if (man.position.y < 1) man.position.y += 0.01;
+
+        const elapsed = Date.now() - introStartTime;
+        if (elapsed > 5000) startGameplay(); // GUARANTEED TRANSITION
     }
 
-    // Ash movement
-    ashParticles.rotation.y += 0.0005;
-
-    // Man rising
-    if (rise && man.position.y < 1) {
-        man.position.y += 0.01;
-    } else {
-        rise = false;
-    }
-
-    // Gun pickup animation
-    if (!picked && man.position.y >= 1) {
-        gun.position.lerp(man.position.clone().add(new THREE.Vector3(0.7, 0.5, 0)), 0.02);
-        if (gun.position.distanceTo(man.position) < 1) {
-            picked = true;
-            scene.remove(gun);
+    // GAMEPLAY
+    if (gameState === "play") {
+        spawnTimer++;
+        if (spawnTimer > 120 - level * 6) {
+            spawnEnemy(Math.random() > 0.5 ? "vampire" : "demon");
+            spawnTimer = 0;
         }
+
+        enemies.forEach(e => {
+            e.position.z += e.speed;
+        });
+
+        camera.position.x = Math.sin(Date.now() * 0.002) * 0.03;
     }
 
     renderer.render(scene, camera);
 }
+
+animate();
 </script>
 
 </body>
