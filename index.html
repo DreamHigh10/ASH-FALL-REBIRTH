@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ASHFALL : REBIRTH</title>
+<style>
+body { margin: 0; overflow: hidden; background: black; }
+#title {
+    position: fixed;
+    top: 40%;
+    width: 100%;
+    text-align: center;
+    font-size: 48px;
+    color: #aaa;
+    font-family: Impact, sans-serif;
+    letter-spacing: 4px;
+    opacity: 0;
+    transition: opacity 3s;
+}
+</style>
+</head>
+<body>
+
+<div id="title">ASHFALL</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.155.0/build/three.min.js"></script>
+
+<script>
+let scene, camera, renderer;
+let man, gun;
+let fogDensity = 0.25;
+let ashParticles;
+
+init();
+animate();
+
+function init() {
+    scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x000000, fogDensity);
+
+    camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 100);
+    camera.position.set(0, 2, 8);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // Lights
+    scene.add(new THREE.AmbientLight(0x222222));
+    const fireLight = new THREE.PointLight(0xff4400, 2, 20);
+    fireLight.position.set(0, 2, 2);
+    scene.add(fireLight);
+
+    // Ground
+    const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(50, 50),
+        new THREE.MeshStandardMaterial({ color: 0x111111 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    createAsh();
+    createMan();
+    createGun();
+
+    setTimeout(() => {
+        document.getElementById("title").style.opacity = 1;
+    }, 3000);
+}
+
+// 🔥 Ash particles
+function createAsh() {
+    const geo = new THREE.BufferGeometry();
+    const count = 1500;
+    const pos = [];
+
+    for (let i = 0; i < count; i++) {
+        pos.push(
+            (Math.random() - 0.5) * 10,
+            Math.random() * 3,
+            (Math.random() - 0.5) * 10
+        );
+    }
+
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    ashParticles = new THREE.Points(
+        geo,
+        new THREE.PointsMaterial({ color: 0x555555, size: 0.04 })
+    );
+    scene.add(ashParticles);
+}
+
+// 🧍 Man rising from ashes (silhouette)
+function createMan() {
+    man = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.5, 1.5, 4, 8),
+        new THREE.MeshStandardMaterial({ color: 0x000000 })
+    );
+    man.position.y = -2;
+    scene.add(man);
+}
+
+// 🔫 Gun
+function createGun() {
+    gun = new THREE.Mesh(
+        new THREE.BoxGeometry(1, 0.3, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0x333333 })
+    );
+    gun.position.set(1.5, 1, 0);
+    scene.add(gun);
+}
+
+let rise = true;
+let picked = false;
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    // Fog slowly clears
+    if (fogDensity > 0.05) {
+        fogDensity -= 0.0003;
+        scene.fog.density = fogDensity;
+    }
+
+    // Ash movement
+    ashParticles.rotation.y += 0.0005;
+
+    // Man rising
+    if (rise && man.position.y < 1) {
+        man.position.y += 0.01;
+    } else {
+        rise = false;
+    }
+
+    // Gun pickup animation
+    if (!picked && man.position.y >= 1) {
+        gun.position.lerp(man.position.clone().add(new THREE.Vector3(0.7, 0.5, 0)), 0.02);
+        if (gun.position.distanceTo(man.position) < 1) {
+            picked = true;
+            scene.remove(gun);
+        }
+    }
+
+    renderer.render(scene, camera);
+}
+</script>
+
+</body>
+</html>
