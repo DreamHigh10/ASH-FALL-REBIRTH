@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <title>ASHFALL : BLOOD HUNT</title>
 <style>
-body { margin: 0; overflow: hidden; background: black; }
+body { margin: 0; overflow: hidden; background: black; cursor: none; }
 #hud {
     position: fixed;
     top: 10px;
@@ -12,171 +12,175 @@ body { margin: 0; overflow: hidden; background: black; }
     color: white;
     font-family: monospace;
     font-size: 14px;
-    display: none;
 }
-#message {
+#crosshair {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: 20px;
+    height: 20px;
+    margin-left: -10px;
+    margin-top: -10px;
+    border: 2px solid white;
+    border-radius: 50%;
+}
+#death {
+    display: none;
     position: fixed;
     top: 40%;
     width: 100%;
     text-align: center;
-    font-size: 36px;
-    color: #aaa;
-    font-family: Impact, sans-serif;
-    letter-spacing: 3px;
+    font-size: 32px;
+    color: red;
+    font-family: Impact;
 }
 </style>
 </head>
 <body>
 
-<div id="message">ASHFALL</div>
 <div id="hud">
+HP: <span id="hp">100</span><br>
 LEVEL: <span id="level">1</span><br>
 KILLS: <span id="kills">0</span>
 </div>
 
+<div id="crosshair"></div>
+<div id="death">YOU DIED<br><small>Refresh to Restart</small></div>
+
 <script src="https://cdn.jsdelivr.net/npm/three@0.155.0/build/three.min.js"></script>
 
 <script>
-// ------------------ GLOBALS ------------------
-let scene, camera, renderer;
-let man, ash;
-let enemies = [];
-let kills = 0;
-let level = 1;
+// ---------------- CORE ----------------
+let scene = new THREE.Scene();
+let camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 200);
+camera.position.set(0, 2, 10);
 
-let gameState = "intro"; // intro | play
-let introStartTime = Date.now();
-
-// ------------------ INIT ------------------
-scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x000000, 0.25);
-
-camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 100);
-camera.position.set(0, 2, 8);
-
-renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(window.innerWidth, window.innerHeight);
+let renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 
-// ------------------ LIGHTING (INTRO) ------------------
-const ambientIntro = new THREE.AmbientLight(0x111111);
-const fireLight = new THREE.PointLight(0xff4400, 2, 20);
-fireLight.position.set(0, 3, 3);
-scene.add(ambientIntro, fireLight);
+// ---------------- LIGHT ----------------
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+const sun = new THREE.DirectionalLight(0xffffff, 1);
+sun.position.set(10,20,10);
+scene.add(sun);
 
-// ------------------ GROUND ------------------
+// ---------------- GROUND ----------------
 const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(80, 80),
-    new THREE.MeshStandardMaterial({ color: 0x222222 })
+    new THREE.PlaneGeometry(200,200),
+    new THREE.MeshStandardMaterial({ color:0x333333 })
 );
-ground.rotation.x = -Math.PI / 2;
+ground.rotation.x = -Math.PI/2;
 scene.add(ground);
 
-// ------------------ ASH ------------------
-function createAsh() {
-    const g = new THREE.BufferGeometry();
-    const p = [];
-    for (let i = 0; i < 1500; i++) {
-        p.push(
-            (Math.random() - 0.5) * 20,
-            Math.random() * 4,
-            (Math.random() - 0.5) * 20
-        );
-    }
-    g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
-    ash = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x666666, size: 0.04 }));
-    scene.add(ash);
+// ---------------- PLAYER ----------------
+let hp = 100;
+let kills = 0;
+let level = 1;
+let keys = {};
+let recoil = 0;
+
+// ---------------- AUDIO ----------------
+const listener = new THREE.AudioListener();
+camera.add(listener);
+
+function loadSound(url, volume=0.5, loop=false){
+    const s = new THREE.Audio(listener);
+    new THREE.AudioLoader().load(url,b=>{
+        s.setBuffer(b);
+        s.setVolume(volume);
+        s.setLoop(loop);
+    });
+    return s;
 }
-createAsh();
 
-// ------------------ MAN ------------------
-man = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.5, 1.5, 4, 8),
-    new THREE.MeshStandardMaterial({ color: 0x000000 })
-);
-man.position.y = -2;
-scene.add(man);
+const gunSound = loadSound("https://cdn.pixabay.com/audio/2022/03/15/audio_7c1ef1b7c7.mp3",0.6);
+const hitSound = loadSound("https://cdn.pixabay.com/audio/2022/03/10/audio_51e8c3f33d.mp3",0.5);
+const music = loadSound("https://cdn.pixabay.com/audio/2022/08/02/audio_92a7c87c45.mp3",0.3,true);
+music.play();
 
-// ------------------ ENEMIES ------------------
-function spawnEnemy(type) {
-    const color = type === "vampire" ? 0x880000 : 0x330033;
+// ---------------- ENEMIES ----------------
+let enemies = [];
+
+function spawnEnemy(boss=false){
     const enemy = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.45, 1.4, 4, 8),
-        new THREE.MeshStandardMaterial({ color })
+        new THREE.CapsuleGeometry(boss?1:0.5, boss?3:1.5),
+        new THREE.MeshStandardMaterial({ color: boss?0x5500ff:0xaa0000 })
     );
-    enemy.position.set((Math.random() - 0.5) * 25, 1, -35);
-    enemy.speed = 0.04 + level * 0.01;
+    enemy.position.set((Math.random()-0.5)*50,2,-80);
+    enemy.hp = boss?10:2;
+    enemy.speed = boss?0.03:0.05 + level*0.005;
+    enemy.damage = boss?20:5;
     enemies.push(enemy);
     scene.add(enemy);
 }
 
-// ------------------ TRANSITION ------------------
-function startGameplay() {
-    gameState = "play";
+// ---------------- INPUT ----------------
+window.addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);
+window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
 
-    scene.fog = null;
-    scene.remove(ash);
+window.addEventListener("click",()=>{
+    if(hp<=0) return;
 
-    document.getElementById("message").style.display = "none";
-    document.getElementById("hud").style.display = "block";
+    recoil = 0.2;
+    gunSound.play();
 
-    // Replace lighting safely
-    scene.remove(ambientIntro);
-    scene.remove(fireLight);
+    // muzzle flash
+    const flash = new THREE.PointLight(0xffaa00, 2, 10);
+    flash.position.copy(camera.position);
+    scene.add(flash);
+    setTimeout(()=>scene.remove(flash),50);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-    const sun = new THREE.DirectionalLight(0xffffff, 1);
-    sun.position.set(10, 20, 10);
-    scene.add(sun);
-}
-
-// ------------------ INPUT ------------------
-window.addEventListener("click", () => {
-    if (gameState !== "play") return;
-
-    if (enemies.length > 0) {
-        const e = enemies.shift();
-        scene.remove(e);
-        kills++;
-        document.getElementById("kills").innerText = kills;
-        level = Math.floor(kills / 5) + 1;
-        document.getElementById("level").innerText = level;
+    if(enemies.length){
+        const e = enemies[0];
+        e.hp--;
+        hitSound.play();
+        if(e.hp<=0){
+            scene.remove(e);
+            enemies.shift();
+            kills++;
+            level = Math.floor(kills/5)+1;
+            document.getElementById("kills").textContent=kills;
+            document.getElementById("level").textContent=level;
+            if(level%5===0) spawnEnemy(true);
+        }
     }
 });
 
-// ------------------ LOOP ------------------
-let spawnTimer = 0;
+// ---------------- GAME LOOP ----------------
+let spawnTimer=0;
 
-function animate() {
+function animate(){
     requestAnimationFrame(animate);
 
-    // INTRO
-    if (gameState === "intro") {
-        ash.rotation.y += 0.0004;
-        if (man.position.y < 1) man.position.y += 0.01;
+    // movement
+    if(keys.w) camera.position.z-=0.3;
+    if(keys.s) camera.position.z+=0.3;
+    if(keys.a) camera.position.x-=0.3;
+    if(keys.d) camera.position.x+=0.3;
 
-        const elapsed = Date.now() - introStartTime;
-        if (elapsed > 5000) startGameplay(); // GUARANTEED TRANSITION
+    camera.rotation.x += recoil;
+    recoil*=0.7;
+
+    spawnTimer++;
+    if(spawnTimer>120){
+        spawnEnemy();
+        spawnTimer=0;
     }
 
-    // GAMEPLAY
-    if (gameState === "play") {
-        spawnTimer++;
-        if (spawnTimer > 120 - level * 6) {
-            spawnEnemy(Math.random() > 0.5 ? "vampire" : "demon");
-            spawnTimer = 0;
+    enemies.forEach(e=>{
+        e.position.z += e.speed;
+        if(e.position.distanceTo(camera.position)<2){
+            hp -= e.damage;
+            document.getElementById("hp").textContent=hp;
+            if(hp<=0){
+                document.getElementById("death").style.display="block";
+            }
         }
+    });
 
-        enemies.forEach(e => {
-            e.position.z += e.speed;
-        });
-
-        camera.position.x = Math.sin(Date.now() * 0.002) * 0.03;
-    }
-
-    renderer.render(scene, camera);
+    renderer.render(scene,camera);
 }
-
 animate();
 </script>
 
