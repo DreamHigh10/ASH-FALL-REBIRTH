@@ -2,37 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>ASHFALL : BLOOD HUNT</title>
+<title>ASHFALL : OUTBREAK</title>
 <style>
-body { margin: 0; overflow: hidden; background: black; cursor: none; }
+body { margin:0; overflow:hidden; background:black; cursor:none; }
 #hud {
-    position: fixed;
-    top: 10px;
-    left: 10px;
-    color: white;
-    font-family: monospace;
-    font-size: 14px;
+  position:fixed; top:10px; left:10px;
+  color:white; font-family:monospace;
 }
 #crosshair {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    width: 20px;
-    height: 20px;
-    margin-left: -10px;
-    margin-top: -10px;
-    border: 2px solid white;
-    border-radius: 50%;
+  position:fixed; top:50%; left:50%;
+  width:18px; height:18px;
+  margin:-9px; border:2px solid white;
+  border-radius:50%;
 }
 #death {
-    display: none;
-    position: fixed;
-    top: 40%;
-    width: 100%;
-    text-align: center;
-    font-size: 32px;
-    color: red;
-    font-family: Impact;
+  display:none;
+  position:fixed; top:40%; width:100%;
+  text-align:center; font-size:36px;
+  color:red; font-family:Impact;
 }
 </style>
 </head>
@@ -40,146 +27,179 @@ body { margin: 0; overflow: hidden; background: black; cursor: none; }
 
 <div id="hud">
 HP: <span id="hp">100</span><br>
-LEVEL: <span id="level">1</span><br>
-KILLS: <span id="kills">0</span>
+LEVEL: <span id="level">1</span>
 </div>
-
 <div id="crosshair"></div>
-<div id="death">YOU DIED<br><small>Refresh to Restart</small></div>
+<div id="death">YOU DIED<br><small>Refresh to restart</small></div>
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.155.0/build/three.min.js"></script>
 
 <script>
-// ---------------- CORE ----------------
-let scene = new THREE.Scene();
-let camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 200);
-camera.position.set(0, 2, 10);
+// ---------- SCENE ----------
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 300);
+camera.position.set(0,2,10);
 
-let renderer = new THREE.WebGLRenderer({ antialias:true });
+const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 
-// ---------------- LIGHT ----------------
-scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-const sun = new THREE.DirectionalLight(0xffffff, 1);
-sun.position.set(10,20,10);
+// ---------- LIGHT ----------
+scene.add(new THREE.AmbientLight(0xffffff,0.6));
+const sun = new THREE.DirectionalLight(0xffffff,1);
+sun.position.set(20,40,10);
 scene.add(sun);
 
-// ---------------- GROUND ----------------
+// ---------- GROUND ----------
 const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(200,200),
-    new THREE.MeshStandardMaterial({ color:0x333333 })
+  new THREE.PlaneGeometry(300,300),
+  new THREE.MeshStandardMaterial({color:0x444444})
 );
 ground.rotation.x = -Math.PI/2;
 scene.add(ground);
 
-// ---------------- PLAYER ----------------
-let hp = 100;
-let kills = 0;
-let level = 1;
-let keys = {};
-let recoil = 0;
+// ---------- BUILDINGS ----------
+function createBuilding(x,z,h){
+  const b = new THREE.Mesh(
+    new THREE.BoxGeometry(10,h,10),
+    new THREE.MeshStandardMaterial({color:0x666666})
+  );
+  b.position.set(x,h/2,z);
+  scene.add(b);
 
-// ---------------- AUDIO ----------------
-const listener = new THREE.AudioListener();
-camera.add(listener);
-
-function loadSound(url, volume=0.5, loop=false){
-    const s = new THREE.Audio(listener);
-    new THREE.AudioLoader().load(url,b=>{
-        s.setBuffer(b);
-        s.setVolume(volume);
-        s.setLoop(loop);
-    });
-    return s;
+  // ramp (climbable)
+  const ramp = new THREE.Mesh(
+    new THREE.BoxGeometry(4,1,h),
+    new THREE.MeshStandardMaterial({color:0x555555})
+  );
+  ramp.position.set(x+7,h/2,z);
+  ramp.rotation.z = -0.4;
+  scene.add(ramp);
 }
 
-const gunSound = loadSound("https://cdn.pixabay.com/audio/2022/03/15/audio_7c1ef1b7c7.mp3",0.6);
-const hitSound = loadSound("https://cdn.pixabay.com/audio/2022/03/10/audio_51e8c3f33d.mp3",0.5);
-const music = loadSound("https://cdn.pixabay.com/audio/2022/08/02/audio_92a7c87c45.mp3",0.3,true);
-music.play();
-
-// ---------------- ENEMIES ----------------
-let enemies = [];
-
-function spawnEnemy(boss=false){
-    const enemy = new THREE.Mesh(
-        new THREE.CapsuleGeometry(boss?1:0.5, boss?3:1.5),
-        new THREE.MeshStandardMaterial({ color: boss?0x5500ff:0xaa0000 })
-    );
-    enemy.position.set((Math.random()-0.5)*50,2,-80);
-    enemy.hp = boss?10:2;
-    enemy.speed = boss?0.03:0.05 + level*0.005;
-    enemy.damage = boss?20:5;
-    enemies.push(enemy);
-    scene.add(enemy);
+for(let i=0;i<8;i++){
+  createBuilding(
+    (Math.random()-0.5)*150,
+    (Math.random()-0.5)*150,
+    10+Math.random()*20
+  );
 }
 
-// ---------------- INPUT ----------------
-window.addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);
-window.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+// ---------- PLAYER ----------
+let hp=100, level=1;
+let velocityY=0, onGround=true;
+let keys={}, running=false;
 
-window.addEventListener("click",()=>{
-    if(hp<=0) return;
+// ---------- HUMANOID ----------
+function createHumanoid(color){
+  const group = new THREE.Group();
 
-    recoil = 0.2;
-    gunSound.play();
+  const mat = new THREE.MeshStandardMaterial({color});
 
-    // muzzle flash
-    const flash = new THREE.PointLight(0xffaa00, 2, 10);
-    flash.position.copy(camera.position);
-    scene.add(flash);
-    setTimeout(()=>scene.remove(flash),50);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1,2,0.6),mat);
+  body.position.y=2;
 
-    if(enemies.length){
-        const e = enemies[0];
-        e.hp--;
-        hitSound.play();
-        if(e.hp<=0){
-            scene.remove(e);
-            enemies.shift();
-            kills++;
-            level = Math.floor(kills/5)+1;
-            document.getElementById("kills").textContent=kills;
-            document.getElementById("level").textContent=level;
-            if(level%5===0) spawnEnemy(true);
-        }
-    }
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.4),mat);
+  head.position.y=3.3;
+
+  const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.4,1.5,0.4),mat);
+  leg1.position.set(-0.3,0.75,0);
+
+  const leg2 = leg1.clone();
+  leg2.position.x=0.3;
+
+  group.add(body,head,leg1,leg2);
+  return group;
+}
+
+// ---------- ZOMBIES ----------
+const zombies=[];
+
+function spawnZombie(boss=false){
+  const z = createHumanoid(boss?0x5500ff:0x006600);
+  z.position.set(
+    (Math.random()-0.5)*200,
+    0,
+    (Math.random()-0.5)*200
+  );
+  z.hp = boss?20:5;
+  z.speed = boss?0.06:0.04+level*0.004;
+  z.damage = boss?20:10;
+  zombies.push(z);
+  scene.add(z);
+}
+
+// ---------- INPUT ----------
+window.addEventListener("keydown",e=>{
+  keys[e.key.toLowerCase()]=true;
+  if(e.key==="Shift") running=true;
+});
+window.addEventListener("keyup",e=>{
+  keys[e.key.toLowerCase()]=false;
+  if(e.key==="Shift") running=false;
 });
 
-// ---------------- GAME LOOP ----------------
+// ---------- SHOOT ----------
+window.addEventListener("click",()=>{
+  if(hp<=0||!zombies.length) return;
+  const z=zombies[0];
+  z.hp--;
+  if(z.hp<=0){
+    scene.remove(z);
+    zombies.shift();
+    level++;
+    document.getElementById("level").textContent=level;
+    if(level%5===0) spawnZombie(true);
+  }
+});
+
+// ---------- LOOP ----------
 let spawnTimer=0;
 
 function animate(){
-    requestAnimationFrame(animate);
+  requestAnimationFrame(animate);
 
-    // movement
-    if(keys.w) camera.position.z-=0.3;
-    if(keys.s) camera.position.z+=0.3;
-    if(keys.a) camera.position.x-=0.3;
-    if(keys.d) camera.position.x+=0.3;
+  // movement
+  const speed = running?0.5:0.3;
+  if(keys.w) camera.position.z-=speed;
+  if(keys.s) camera.position.z+=speed;
+  if(keys.a) camera.position.x-=speed;
+  if(keys.d) camera.position.x+=speed;
 
-    camera.rotation.x += recoil;
-    recoil*=0.7;
+  // jump
+  if(keys[" "] && onGround){
+    velocityY=0.6;
+    onGround=false;
+  }
 
-    spawnTimer++;
-    if(spawnTimer>120){
-        spawnEnemy();
-        spawnTimer=0;
+  velocityY-=0.03;
+  camera.position.y+=velocityY;
+  if(camera.position.y<=2){
+    camera.position.y=2;
+    velocityY=0;
+    onGround=true;
+  }
+
+  // zombies
+  zombies.forEach(z=>{
+    z.lookAt(camera.position);
+    z.translateZ(z.speed);
+    if(z.position.distanceTo(camera.position)<2){
+      hp-=z.damage*0.02;
+      document.getElementById("hp").textContent=Math.max(0,Math.floor(hp));
+      if(hp<=0){
+        document.getElementById("death").style.display="block";
+      }
     }
+  });
 
-    enemies.forEach(e=>{
-        e.position.z += e.speed;
-        if(e.position.distanceTo(camera.position)<2){
-            hp -= e.damage;
-            document.getElementById("hp").textContent=hp;
-            if(hp<=0){
-                document.getElementById("death").style.display="block";
-            }
-        }
-    });
+  spawnTimer++;
+  if(spawnTimer>180){
+    spawnZombie();
+    spawnTimer=0;
+  }
 
-    renderer.render(scene,camera);
+  renderer.render(scene,camera);
 }
 animate();
 </script>
